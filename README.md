@@ -14,14 +14,6 @@ Command Line Tools toolchain is enough. Free, open source (MIT), dependency-free
 Grab the latest `TodoPop-vX.Y.Z.zip` from the [**Releases**](../../releases) page, unzip it,
 and move **TodoPop.app** to `/Applications`. It lives in your menu bar — there's no Dock icon.
 
-> ⚠️ Releases are **not notarized** (this project has no paid Apple Developer account), so on
-> first launch macOS will say it's from an unidentified developer. To open it once:
-> - **Right-click** TodoPop.app → **Open** → **Open**, or
-> - run: `xattr -dr com.apple.quarantine /Applications/TodoPop.app`
->
-> After that it launches normally. Prefer to avoid this? [Build from source](#build--run) — a
-> locally built app isn't quarantined.
-
 ## Features
 
 - **Menu bar item** with today's open-task count (`✓ 3`); hides the number at zero.

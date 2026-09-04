@@ -3,19 +3,21 @@
 <plist version="1.0">
 <dict>
     <key>CFBundleName</key>
-    <string>TodoPop</string>
+    <string>Daymark</string>
     <key>CFBundleDisplayName</key>
-    <string>TodoPop</string>
+    <string>Daymark</string>
     <key>CFBundleIdentifier</key>
-    <string>com.shakeeb.todopop</string>
+    <string>com.shakeeb.daymark</string>
     <key>CFBundleExecutable</key>
-    <string>TodoPop</string>
+    <string>Daymark</string>
     <key>CFBundlePackageType</key>
     <string>APPL</string>
+    <key>CFBundleIconFile</key>
+    <string>AppIcon</string>
     <key>CFBundleShortVersionString</key>
-    <string>1.0</string>
+	<string>2.0.0</string>
     <key>CFBundleVersion</key>
-    <string>1</string>
+	<string>6</string>
     <key>LSMinimumSystemVersion</key>
     <string>14.0</string>
     <key>LSUIElement</key>

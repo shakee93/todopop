@@ -1,5 +1,5 @@
 import SwiftUI
-import TodoPopKit
+import DaymarkKit
 
 /// Footer: progress text for the visible day ("2 of 5 done" / "All done"), plus a roll-over
 /// action on Today when unfinished tasks remain on earlier days.
@@ -11,7 +11,7 @@ struct FooterView: View {
         let items = store.items(on: selectedDay)
         let done = items.filter(\.isCompleted).count
         let total = items.count
-        let isToday = store.dayKey(selectedDay) == store.today()
+        let isToday = store.dayKey(selectedDay) == store.dayKey(store.today())
         let backlog = store.unfinished(before: store.today()).count
         let allDone = total > 0 && done == total
 

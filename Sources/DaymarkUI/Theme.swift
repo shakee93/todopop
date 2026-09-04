@@ -1,4 +1,5 @@
 import SwiftUI
+import AppKit
 
 /// Central design tokens so spacing, color, and motion stay consistent across the app.
 enum Theme {
@@ -9,8 +10,9 @@ enum Theme {
     static let rowCorner: CGFloat = 8
     static let rowVPadding: CGFloat = 7
 
-    // Color — accent follows the user's system accent (native, respectful default).
-    static let accent = Color.accentColor
+    // Resolve the semantic AppKit color on every render so a running Daymark follows
+    // changes made in System Settings -> Appearance -> Accent color.
+    static var accent: Color { Color(nsColor: .controlAccentColor) }
 
     /// Subtle surface fills layered over the window vibrancy.
     static func fill(_ level: Double) -> Color { Color.primary.opacity(level) }

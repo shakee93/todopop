@@ -4,9 +4,11 @@
 Package.resolved
 
 # Build output / distributables
-TodoPop.app/
+Daymark.app/
 dist/
 *.zip
+*.zip.sha256
+TASK*.md
 
 # Xcode (if ever opened in Xcode)
 *.xcodeproj/

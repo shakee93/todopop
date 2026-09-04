@@ -1,6 +1,8 @@
 import SwiftUI
 import AppKit
-import TodoPopKit
+import OSLog
+import ServiceManagement
+import DaymarkKit
 
 /// Header: ‹ · day title + date (with a "Today" jump pill when off-today) · › · overflow.
 /// Swipe horizontally across the title to change days. ⌘[ / ⌘] also navigate.
@@ -8,12 +10,20 @@ struct DayHeaderView: View {
     @Binding var selectedDay: Date
     @Binding var forward: Bool
     let store: TodoStore
+    let onOpenArchive: () -> Void
+    let onOpenSearch: () -> Void
+    var onQuickAdd: (() -> Void)?
 
-    private var isToday: Bool { store.dayKey(selectedDay) == store.today() }
+    @State private var launchAtLoginEnabled = false
+    @State private var launchAtLoginError: String?
+
+    private let logger = Logger(subsystem: "com.shakeeb.daymark", category: "app")
+
+    private var isToday: Bool { store.dayKey(selectedDay) == store.dayKey(store.today()) }
 
     var body: some View {
         HStack(spacing: 4) {
-            IconHoverButton(systemName: "chevron.left") { go(-1) }
+            IconHoverButton(systemName: "chevron.left", accessibilityLabel: "Previous day") { go(-1) }
                 .keyboardShortcut("[", modifiers: .command)
 
             Spacer(minLength: 0)
@@ -39,7 +49,7 @@ struct DayHeaderView: View {
                         }
                         .buttonStyle(.plain)
                         .transition(.scale.combined(with: .opacity))
-                        .help("Jump to today (⌘T)")
+                        .help("Jump to today")
                     }
                 }
             }
@@ -56,7 +66,9 @@ struct DayHeaderView: View {
                     .transition(.opacity)
             }
 
-            IconHoverButton(systemName: "chevron.right") { go(1) }
+            PersistenceWarning(message: store.persistenceError)
+
+            IconHoverButton(systemName: "chevron.right", accessibilityLabel: "Next day") { go(1) }
                 .keyboardShortcut("]", modifiers: .command)
 
             overflowMenu
@@ -65,6 +77,7 @@ struct DayHeaderView: View {
         .padding(.top, 12)
         .padding(.bottom, 10)
         .animation(Theme.ease, value: store.syncEnabled)
+        .onAppear { refreshLaunchAtLogin() }
     }
 
     /// Horizontal swipe to change days — scoped to the title area so it never steals taps
@@ -79,14 +92,21 @@ struct DayHeaderView: View {
 
     private var overflowMenu: some View {
         Menu {
-            // ⌘[ / ⌘] live on the chevrons; keep these as plain menu entries to avoid
-            // registering the same shortcut on two controls.
-            Button("Previous Day") { go(-1) }
-            Button("Next Day") { go(1) }
-            Button("Jump to Today") { jumpToToday() }.keyboardShortcut("t", modifiers: .command)
+            Button("Search") { onOpenSearch() }
+                .keyboardShortcut("f", modifiers: .command)
+            Button("Archive") { onOpenArchive() }
+            if let onQuickAdd {
+                Button("Quick Add… (⌥Space)") { onQuickAdd() }
+            }
             Divider()
-            Button("Clear Completed Here") { store.clearCompleted(on: selectedDay) }
-            Divider()
+            Toggle("Launch at Login", isOn: Binding(
+                get: { launchAtLoginEnabled },
+                set: { setLaunchAtLogin($0) }
+            ))
+            if let launchAtLoginError {
+                Label("Launch at Login unavailable", systemImage: "exclamationmark.triangle")
+                    .help(launchAtLoginError)
+            }
             if store.iCloudAvailable {
                 Toggle("Sync via iCloud", isOn: Binding(
                     get: { store.syncEnabled },
@@ -96,18 +116,20 @@ struct DayHeaderView: View {
                 Button("iCloud Drive Unavailable") {}.disabled(true)
             }
             Divider()
-            Button("Quit TodoPop") { NSApplication.shared.terminate(nil) }
+            Button("Quit Daymark") { NSApplication.shared.terminate(nil) }
                 .keyboardShortcut("q", modifiers: .command)
         } label: {
-            Image(systemName: "ellipsis")
-                .font(.system(size: 13, weight: .semibold))
+            Text("⋮")
+                .font(.system(size: 18, weight: .semibold))
                 .foregroundStyle(.secondary)
-                .frame(width: 26, height: 26)
-                .contentShape(Circle())
+            .frame(width: 26, height: 26)
+            .contentShape(Circle())
         }
         .menuStyle(.borderlessButton)
         .menuIndicator(.hidden)
         .fixedSize()
+        .help("More options")
+        .accessibilityLabel("More options")
     }
 
     private func go(_ delta: Int) {
@@ -120,8 +142,31 @@ struct DayHeaderView: View {
     private func jumpToToday() {
         let target = store.today()
         withAnimation(Theme.nav) {
-            forward = store.dayKey(selectedDay) < target
+            forward = store.dayKey(selectedDay) < store.dayKey(target)
             selectedDay = target
         }
+    }
+
+    private func refreshLaunchAtLogin() {
+        let status = SMAppService.mainApp.status
+        launchAtLoginEnabled = status == .enabled
+        if status == .requiresApproval && launchAtLoginError == nil {
+            launchAtLoginError = "Approve Daymark in System Settings → General → Login Items."
+        }
+    }
+
+    private func setLaunchAtLogin(_ enabled: Bool) {
+        do {
+            if enabled {
+                try SMAppService.mainApp.register()
+            } else {
+                try SMAppService.mainApp.unregister()
+            }
+            launchAtLoginError = nil
+        } catch {
+            launchAtLoginError = error.localizedDescription
+            logger.error("Failed to update Launch at Login: \(error.localizedDescription, privacy: .public)")
+        }
+        refreshLaunchAtLogin()
     }
 }

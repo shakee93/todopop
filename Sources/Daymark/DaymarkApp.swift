@@ -21,7 +21,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     private var hotKey: EventHotKeyRef?
     private var hotKeyHandler: EventHandlerRef?
     private var quickAddPanel: NSPanel?
-    private var stabilizingMenuPresentation = false
+    private var stabilizingQuickAddPresentation = false
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         NSApp.setActivationPolicy(.accessory)
@@ -34,17 +34,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     }
 
     func showQuickAdd() {
-        // A menu command fires while MenuBarExtra's panel and its NSMenu are still closing.
-        // Show immediately above them, ignore their transient resign-key event, then assert
-        // front/key order once menu tracking has fully ended.
-        stabilizingMenuPresentation = true
+        // Quick Add can be requested while MenuBarExtra's panel and its NSMenu are still
+        // closing. Ignore their transient resign-key event, then assert front/key order once
+        // menu tracking has fully ended.
+        stabilizingQuickAddPresentation = true
         presentQuickAdd()
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.45) { [weak self] in
             guard let self, let panel = self.quickAddPanel else { return }
             NSApp.activate(ignoringOtherApps: true)
             panel.makeKeyAndOrderFront(nil)
             panel.orderFrontRegardless()
-            self.stabilizingMenuPresentation = false
+            self.stabilizingQuickAddPresentation = false
         }
     }
 
@@ -66,7 +66,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
 
     func windowDidResignKey(_ notification: Notification) {
         guard let panel = notification.object as? NSPanel, panel === quickAddPanel else { return }
-        guard !stabilizingMenuPresentation else { return }
+        guard !stabilizingQuickAddPresentation else { return }
         dismissQuickAdd()
     }
 
@@ -129,7 +129,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     private func dismissQuickAdd() {
         guard let panel = quickAddPanel else { return }
         quickAddPanel = nil
-        stabilizingMenuPresentation = false
+        stabilizingQuickAddPresentation = false
         panel.delegate = nil
         panel.close()
     }
@@ -183,10 +183,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
                 }
 
                 let delegate = Unmanaged<AppDelegate>.fromOpaque(userData).takeUnretainedValue()
-                // The global shortcut has no MenuBarExtra panel to stabilize around.
+                // The shortcut can be pressed while MenuBarExtra is still open. Route it
+                // through the same stabilization used by the menu command so the transient
+                // resign-key event cannot immediately dismiss the newly created panel.
                 MainActor.assumeIsolated {
-                    delegate.stabilizingMenuPresentation = false
-                    delegate.presentQuickAdd()
+                    delegate.showQuickAdd()
                 }
                 return noErr
             },
@@ -227,7 +228,7 @@ private struct QuickAddPanelView: View {
     @State private var destinationDate: Date
     @State private var draftDate: Date
     @State private var showingCalendar = false
-    @State private var inputFocusID = UUID()
+    @State private var inputFocusRequest = UUID()
 
     init(
         store: TodoStore,
@@ -267,9 +268,9 @@ private struct QuickAddPanelView: View {
                     trailingActionActive: !destinationIsToday,
                     trailingAccessibilityLabel: "Choose task date (\(destinationLabel))",
                     onTrailingAction: showCalendar,
+                    focusRequest: inputFocusRequest,
                     onSubmit: commit
                 )
-                .id(inputFocusID)
             }
             .padding(16)
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -319,6 +320,12 @@ private struct QuickAddPanelView: View {
     private func hideCalendar() {
         showingCalendar = false
         onCalendarVisibilityChanged(false)
+        DispatchQueue.main.asyncAfter(
+            deadline: .now() + AppDelegate.quickAddResizeDuration + 0.03
+        ) {
+            guard !showingCalendar else { return }
+            inputFocusRequest = UUID()
+        }
     }
 
     private func applyCalendarDate() {
@@ -335,13 +342,6 @@ private struct QuickAddPanelView: View {
         }
 
         hideCalendar()
-        // The calendar button temporarily owns focus. Recreate only the shared input after
-        // collapse so an empty Quick Add is immediately ready for typing again.
-        DispatchQueue.main.asyncAfter(
-            deadline: .now() + AppDelegate.quickAddResizeDuration + 0.03
-        ) {
-            inputFocusID = UUID()
-        }
     }
 
     private var destinationIsToday: Bool {

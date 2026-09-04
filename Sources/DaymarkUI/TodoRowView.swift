@@ -1,8 +1,9 @@
 import SwiftUI
+import AppKit
 import DaymarkKit
 
 /// A single todo row: a drag handle for reordering, an animated completion toggle, an
-/// inline-editable title, hover-reveal details/archive actions, and a compact context menu.
+/// inline-editable title, and an actions menu overlaid at the trailing edge.
 struct TodoRowView: View {
     let item: TodoItem
     let store: TodoStore
@@ -14,8 +15,7 @@ struct TodoRowView: View {
 
     @State private var title: String
     @State private var hovering = false
-    @FocusState private var editing: Bool
-    @Environment(\.displayScale) private var displayScale
+    @State private var editing = false
 
     private var showsActions: Bool {
         #if DEBUG
@@ -53,21 +53,20 @@ struct TodoRowView: View {
             }
             .help(item.isCompleted ? "Mark as not done" : "Mark as done")
 
-            TextField("", text: $title)
-                .textFieldStyle(.plain)
-                .font(.system(size: 13))
-                .focused($editing)
-                .strikethrough(item.isCompleted, color: .secondary)
-                .foregroundStyle(item.isCompleted ? AnyShapeStyle(.secondary) : AnyShapeStyle(.primary))
-                .onSubmit { commitRename() }
-                .onChange(of: editing) { _, isEditing in
-                    if !isEditing { commitRename() }
-                }
+            TodoInlineTextField(
+                text: $title,
+                isCompleted: item.isCompleted,
+                isFocused: $editing,
+                onSubmit: commitRename,
+                onEditingEnded: commitRename
+            )
+                .frame(maxWidth: .infinity)
                 // Reflect an external change to this task's title (e.g. renamed on another
                 // Mac and synced in) when we're not the one editing it.
                 .onChange(of: item.title) { _, newTitle in
                     if !editing { title = newTitle }
                 }
+                .padding(.trailing, 24)
 
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -78,91 +77,66 @@ struct TodoRowView: View {
                 .fill(isDragging ? Theme.fill(0.14) : (showsActions ? Theme.hoverFill : Color.clear))
                 .shadow(color: .black.opacity(isDragging ? 0.18 : 0),
                         radius: isDragging ? 6 : 0, y: isDragging ? 3 : 0)
+                .animation(Theme.ease, value: showsActions)
         )
         .scaleEffect(isDragging ? 1.02 : 1)
         .opacity(item.isCompleted && !isDragging ? Theme.completedRowOpacity : 1)
         .contentShape(Rectangle())
         .overlay(alignment: .trailing) {
-            rowActions
-                .opacity(showsActions && !isDragging ? 1 : 0)
-                .allowsHitTesting(showsActions && !isDragging)
-                .accessibilityHidden(!showsActions || isDragging)
+            rowMenu
+                .padding(.trailing, 6)
+                .allowsHitTesting(!isDragging)
+                .accessibilityHidden(isDragging)
         }
-        .onHover { hovering in withAnimation(Theme.ease) { self.hovering = hovering } }
+        .onHover { hovering = $0 }
         .onDisappear { commitRename() } // don't lose an in-progress edit if the panel closes
-        .contextMenu {
-            Button("Move to Today") { store.move(item.id, to: store.today()) }
-            Button("Move to Tomorrow") {
-                store.move(item.id, to: store.addingDays(1, to: store.today()))
-            }
-            Button("Move to Date…") {
-                commitRename()
-                onMoveToDate(item)
-            }
-            Divider()
-            Button("View and Edit Full Task…") {
-                commitRename()
-                onShowDetails(item)
-            }
-            Button("Archive") { archiveItem() }
-        }
         .animation(Theme.pop, value: item.isCompleted)
     }
 
-    /// Floats above the title instead of consuming horizontal layout space. The fading
-    /// backdrop keeps controls legible while preserving the full row width for long text.
-    private var rowActions: some View {
-        HStack(spacing: 3) {
-            Button {
+    /// Floats above the title instead of consuming row layout space. The title keeps a small
+    /// trailing inset so its last glyph does not touch the menu button.
+    private var rowMenu: some View {
+        Menu {
+            Menu("Move to") {
+                Button("Today") {
+                    moveItem(to: store.today())
+                }
+                Button("Tomorrow") {
+                    moveItem(to: store.addingDays(1, to: store.today()))
+                }
+                Button("Choose Date…") {
+                    commitRename()
+                    onMoveToDate(item)
+                }
+            }
+
+            Divider()
+
+            Button("Copy to Clipboard", systemImage: "doc.on.doc") {
+                copyTitleToClipboard()
+            }
+
+            Button("View or Edit Full Task", systemImage: "doc.text.magnifyingglass") {
                 commitRename()
                 onShowDetails(item)
-            } label: {
-                Image(systemName: "doc.text.magnifyingglass")
-                    .font(.system(size: 9, weight: .semibold))
-                    .foregroundStyle(.secondary)
-                    .frame(width: 18, height: 18)
-                    .background(Circle().fill(Theme.fill(0.14)))
-                    .overlay {
-                        Circle().strokeBorder(Theme.accent, lineWidth: onePixel)
-                    }
-                    .contentShape(Circle())
             }
-            .buttonStyle(.plain)
-            .focusEffectDisabled()
-            .help("View and edit full task")
-            .accessibilityLabel("View and edit full task")
 
-            Button {
+            Button("Archive", systemImage: "archivebox") {
                 withAnimation(Theme.ease) { archiveItem() }
-            } label: {
-                Image(systemName: "archivebox")
-                    .font(.system(size: 10, weight: .semibold))
-                    .foregroundStyle(.secondary)
-                    .frame(width: 18, height: 18)
-                    .background(Circle().fill(Theme.fill(0.14)))
-                    .overlay {
-                        Circle().strokeBorder(Theme.accent, lineWidth: onePixel)
-                    }
-                    .contentShape(Circle())
             }
-            .buttonStyle(.plain)
-            .focusEffectDisabled()
-            .help("Archive")
-            .accessibilityLabel("Archive task")
+        } label: {
+            Text("⋮")
+                .font(.system(size: 18, weight: .semibold))
+                .foregroundStyle(.primary)
+                .frame(width: 18, height: 26)
+                .contentShape(Rectangle())
         }
-        .padding(.leading, 14)
-        .padding(.trailing, 6)
-        .background {
-            Rectangle()
-                .fill(.regularMaterial)
-                .mask(
-                    LinearGradient(
-                        colors: [.clear, .black, .black],
-                        startPoint: .leading,
-                        endPoint: .trailing
-                    )
-                )
-        }
+        .menuStyle(.borderlessButton)
+        .menuIndicator(.hidden)
+        .fixedSize()
+        .focusEffectDisabled()
+        .help("Task actions")
+        .accessibilityLabel("Task actions")
     }
 
     /// Grab area for reordering. Lives on a dedicated control so it never fights the text
@@ -172,6 +146,7 @@ struct TodoRowView: View {
             .font(.system(size: 11, weight: .medium))
             .foregroundStyle(.secondary)
             .opacity(showsActions || isDragging ? 0.9 : 0.3)
+            .animation(Theme.ease, value: showsActions)
             .frame(width: 16, height: 26)
             .contentShape(Rectangle())
             .gesture(
@@ -183,10 +158,6 @@ struct TodoRowView: View {
                     .onEnded { onDragEnded($0.translation.height) }
             )
             .help("Drag to reorder")
-    }
-
-    private var onePixel: CGFloat {
-        1 / max(displayScale, 1)
     }
 
     private func commitRename() {
@@ -204,5 +175,16 @@ struct TodoRowView: View {
     private func archiveItem() {
         commitRename()
         store.archive(item.id)
+    }
+
+    private func moveItem(to date: Date) {
+        commitRename()
+        store.move(item.id, to: date)
+    }
+
+    private func copyTitleToClipboard() {
+        commitRename()
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setString(title, forType: .string)
     }
 }

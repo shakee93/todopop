@@ -8,7 +8,7 @@ count.
 Built with SwiftUI (`MenuBarExtra`) + Swift Package Manager. No Xcode required — the
 Command Line Tools toolchain is enough. Free, open source (MIT), dependency-free.
 
-<p align="center"><img src="docs/screenshot.png" width="360" alt="Daymark panel"></p>
+<p align="center"><img src="docs/screenshot.png" width="531" alt="Daymark panel"></p>
 
 ## Download
 
@@ -26,13 +26,13 @@ quarantine.
 - **Menu bar item** with today's open-task count (`✓ 3`); hides the number at zero. The app
   bundle uses the same checklist symbol for a recognizable Finder/Application icon.
 - **Capture and edit** — auto-focused, system-accent inputs for quick-add and search, inline
-  rename, and completion toggle. Hover a task and open its document button to read or edit the
-  complete text in a spacious in-panel editor; the same action is in the context menu. Rows use
-  the full available width, while edit/archive controls float over the trailing edge on hover
-  instead of shortening the title. Their one-pixel system-accent outlines stay visible on both
-  light and dark backgrounds. Empty renames are rejected so an accidental blank edit cannot remove
-  a task. The calendar button in Quick Add can target another date and defaults back to Today after
-  each addition.
+  rename, and completion toggle. Each row keeps its available title width and exposes a permanent
+  vertical actions menu over the trailing edge with Move to, Copy to Clipboard,
+  View or Edit Full Task, and Archive. Reopening the main panel always returns the caret to its
+  capture field, and every programmatic focus change keeps the accent outline in sync.
+  Empty renames are rejected so an accidental blank edit cannot remove a task. The calendar button
+  can target another date. Without an explicit choice, main-panel Quick Add uses the currently open
+  day, while hotkey Quick Add uses Today.
 - **Archive lifecycle** — active tasks are archived instead of deleted. Archive shows every
   archived task, supports title search, Restore, confirmed Delete Permanently, and a confirmed
   **Delete all** action that removes the complete archive in one operation.
@@ -43,7 +43,7 @@ quarantine.
 - **Day navigation** — chevrons, horizontal **swipe** on the header, or **⌘[ / ⌘]**.
   A **"Today" pill** appears when you're off today. Content slides in the travel direction.
 - **History** — every task is bucketed by day and persisted; navigate to any past/future day.
-- **Move between days** — right-click a task → Today / Tomorrow / Move to Date…. The date action
+- **Move between days** — open a task's ⋮ menu → Move to → Today / Tomorrow / Choose Date…. The date action
   uses a compact inline calendar that stays inside the menu-bar panel.
 - **Search** — ⌘F searches titles across every day without mixing in Archive.
 - **Global Quick Add** — ⌥Space opens a small native panel with Today selected by default. The
@@ -106,10 +106,10 @@ migration once Xcode is in the loop.
 
 Daymark keeps the data file in one of two places:
 
-| Sync   | Location |
-|--------|----------|
-| off    | `~/Library/Application Support/Daymark/todos.json` (local only) |
-| on     | `~/Library/Mobile Documents/com~apple~CloudDocs/Daymark/todos.json` (iCloud Drive) |
+| Sync | Location                                                                           |
+| ---- | ---------------------------------------------------------------------------------- |
+| off  | `~/Library/Application Support/Daymark/todos.json` (local only)                    |
+| on   | `~/Library/Mobile Documents/com~apple~CloudDocs/Daymark/todos.json` (iCloud Drive) |
 
 The same directory contains `todos.json.bak`, the previous known-good document. If the primary
 file is corrupt, Daymark preserves its bytes as `todos.corrupt-<timestamp>.json`, restores the
@@ -121,6 +121,7 @@ Apple Developer account, no code signing, and no Xcode; macOS's iCloud Drive syn
 across any Mac signed into your Apple ID. The header shows a small ☁ glyph when sync is on.
 
 How it behaves:
+
 - **Enable** merges local and iCloud items by ID; the newer `updatedAt` wins.
 - **Disable** writes your current tasks back to the local file.
 - A directory watcher reloads the in-memory list when the file changes underneath the app
@@ -130,6 +131,7 @@ How it behaves:
 - Valid empty schema-v2 documents are accepted. Invalid, partial, or unsupported JSON is ignored.
 
 Caveats (inherent to file-based sync):
+
 - File-level iCloud conflicts can still create a conflict copy (`todos 2.json`). Per-item
   reconciliation is deterministic, but this remains personal Mac↔Mac sync rather than a database.
 - **Second-Mac first launch:** if iCloud hasn't finished downloading the file yet, give it a
@@ -192,14 +194,14 @@ DAYMARK_SCENARIO=search-results    swift run DaymarkPreview
 
 `make dist` validates the source-controlled version/build number in `Resources/Info.plist`
 and fails immediately if tests, build, signing, signature verification, ZIP, or checksum fails.
-For version `2.0.0` it produces `Daymark-v2.0.0.zip` and `Daymark-v2.0.0.zip.sha256`.
+For version `2.0.4` it produces `Daymark-v2.0.4.zip` and `Daymark-v2.0.4.zip.sha256`.
 
 To quit the menu bar app: open the panel → ⋯ → Quit Daymark (⌘Q).
 
 ## Keyboard
 
 | Shortcut | Action            |
-|----------|-------------------|
+| -------- | ----------------- |
 | Return   | Add task          |
 | ⌘[ / ⌘]  | Previous/next day |
 | ⌘F       | Search            |

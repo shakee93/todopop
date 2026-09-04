@@ -21,11 +21,13 @@ public struct TodoPanelView: View {
     @State private var mode: PanelMode
     @State private var moveCandidate: TodoItem?
     @State private var moveDate = Date()
-    @State private var quickAddDate: Date
+    @State private var quickAddDate: Date?
     @State private var quickAddDraftDate: Date
     @State private var quickAddDatePresented = false
+    @State private var quickAddFocusRequest = UUID()
     @State private var detailsCandidate: TodoItem?
     @State private var detailsDraft = ""
+    @State private var panelWindowNumber: Int?
 
     public init(
         store: TodoStore,
@@ -37,11 +39,11 @@ public struct TodoPanelView: View {
         self.store = store
         self.onQuickAdd = onQuickAdd
         self.initialSearchQuery = initialSearchQuery
-        _selectedDay = State(initialValue: initialDay ?? Calendar.current.startOfDay(for: Date()))
+        let startingDay = initialDay ?? Calendar.current.startOfDay(for: Date())
+        _selectedDay = State(initialValue: startingDay)
         _mode = State(initialValue: initialMode)
-        let today = store.today()
-        _quickAddDate = State(initialValue: today)
-        _quickAddDraftDate = State(initialValue: today)
+        _quickAddDate = State(initialValue: nil)
+        _quickAddDraftDate = State(initialValue: startingDay)
     }
 
     private var dayItems: [TodoItem] { store.items(on: selectedDay) }
@@ -83,7 +85,7 @@ public struct TodoPanelView: View {
             } else if quickAddDatePresented {
                 QuickAddDateOverlay(
                     date: $quickAddDraftDate,
-                    onCancel: { quickAddDatePresented = false },
+                    onCancel: dismissQuickAddDatePicker,
                     onConfirm: confirmQuickAddDate
                 )
                 .transition(.opacity.combined(with: .scale(scale: 0.96)))
@@ -100,7 +102,20 @@ public struct TodoPanelView: View {
         }
         .frame(width: Theme.panelWidth, height: Theme.panelHeight)
         .background(VisualEffectView(material: .popover).ignoresSafeArea())
+        .background {
+            PanelWindowReader { windowNumber in
+                panelWindowNumber = windowNumber
+            }
+            .frame(width: 0, height: 0)
+        }
         .tint(Theme.accent)
+        .onReceive(NotificationCenter.default.publisher(for: NSWindow.didBecomeKeyNotification)) { notification in
+            guard mode == .day,
+                  !isPresentingOverlay,
+                  let window = notification.object as? NSWindow,
+                  window.windowNumber == panelWindowNumber else { return }
+            requestQuickAddFocus()
+        }
         .onReceive(NotificationCenter.default.publisher(for: .NSCalendarDayChanged)) { _ in
             let today = store.today()
             let previousToday = store.addingDays(-1, to: today)
@@ -108,15 +123,15 @@ public struct TodoPanelView: View {
                 forward = true
                 selectedDay = today
             }
-            if store.dayKey(quickAddDate) == store.dayKey(previousToday) {
-                quickAddDate = today
-                if !quickAddDatePresented { quickAddDraftDate = today }
+            if quickAddDate == nil, !quickAddDatePresented {
+                quickAddDraftDate = selectedDay
             }
         }
         .animation(.easeOut(duration: 0.14), value: moveCandidate?.id)
         .animation(.easeOut(duration: 0.14), value: quickAddDatePresented)
         .animation(.easeOut(duration: 0.14), value: detailsCandidate?.id)
         .onAppear {
+            requestQuickAddFocus()
             #if DEBUG
             let scenario = ProcessInfo.processInfo.environment["DAYMARK_SCENARIO"]
             if scenario == "move-to-date", let item = store.items(on: selectedDay).first {
@@ -150,7 +165,9 @@ public struct TodoPanelView: View {
 
             QuickAddView(
                 destinationDate: $quickAddDate,
+                defaultDate: selectedDay,
                 store: store,
+                focusRequest: quickAddFocusRequest,
                 onChooseDate: beginQuickAddDateSelection
             )
                 .padding(.top, 10)
@@ -203,14 +220,23 @@ public struct TodoPanelView: View {
     private func beginQuickAddDateSelection() {
         moveCandidate = nil
         detailsCandidate = nil
-        quickAddDraftDate = quickAddDate
+        quickAddDraftDate = quickAddDate ?? selectedDay
         quickAddDatePresented = true
         resignUnderlyingFocus()
     }
 
     private func confirmQuickAddDate() {
         quickAddDate = quickAddDraftDate
+        dismissQuickAddDatePicker()
+    }
+
+    /// Every calendar dismissal returns keyboard input to Quick Add, whether it came from
+    /// Cancel, Use Date, or Escape (which routes through the cancel action).
+    private func dismissQuickAddDatePicker() {
         quickAddDatePresented = false
+        DispatchQueue.main.async {
+            quickAddFocusRequest = UUID()
+        }
     }
 
     private func showTaskDetails(_ item: TodoItem) {
@@ -231,6 +257,50 @@ public struct TodoPanelView: View {
     private func resignUnderlyingFocus() {
         DispatchQueue.main.async {
             NSApp.keyWindow?.makeFirstResponder(nil)
+        }
+    }
+
+    private func requestQuickAddFocus() {
+        guard mode == .day, !isPresentingOverlay else { return }
+        DispatchQueue.main.async {
+            quickAddFocusRequest = UUID()
+        }
+    }
+}
+
+/// Resolves the concrete window hosting this panel so key-window notifications from the global
+/// Quick Add panel (or another app window) cannot steal focus back to the main capture field.
+private struct PanelWindowReader: NSViewRepresentable {
+    let onResolve: (Int?) -> Void
+
+    func makeNSView(context: Context) -> WindowTrackingView {
+        let view = WindowTrackingView()
+        view.onResolve = onResolve
+        return view
+    }
+
+    func updateNSView(_ view: WindowTrackingView, context: Context) {
+        view.onResolve = onResolve
+        view.reportWindow()
+    }
+
+    static func dismantleNSView(_ view: WindowTrackingView, coordinator: ()) {
+        view.onResolve = nil
+    }
+
+    final class WindowTrackingView: NSView {
+        var onResolve: ((Int?) -> Void)?
+
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            reportWindow()
+        }
+
+        func reportWindow() {
+            let windowNumber = window?.windowNumber
+            DispatchQueue.main.async { [weak self] in
+                self?.onResolve?(windowNumber)
+            }
         }
     }
 }
@@ -360,6 +430,10 @@ private struct TaskDetailsOverlay: View {
                     .strokeBorder(Color.primary.opacity(0.10), lineWidth: 1)
             }
             .onAppear {
+                NotificationCenter.default.post(
+                    name: .daymarkTextEditorDidBeginEditing,
+                    object: nil
+                )
                 DispatchQueue.main.async { focused = true }
             }
         }
